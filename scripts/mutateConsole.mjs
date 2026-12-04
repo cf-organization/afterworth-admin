@@ -105,6 +105,40 @@ const MUTATIONS = Object.freeze([
     from: '                "New notice queued. It has not been sent yet, and no provider acceptance is recorded."',
     to: '                "The owner has been notified."',
   },
+  {
+    id: 'console-calls-a-retrying-notice-untried',
+    why: 'THE ZERO-ATTEMPT CONDITION DROPPED. "Queued for the next delivery run. No action is needed." is '
+      + 'true of a notice that has never been tried; said of one that has been tried and is waiting on a '
+      + 'retry, it hides a delivery problem behind a reassurance.',
+    file: 'lib/cases/lifecycle.ts',
+    from: '  if (n.status === "queued" && n.attempts === 0) return { kind: "awaiting_delivery_run" };',
+    to: '  if (n.status === "queued") return { kind: "awaiting_delivery_run" };',
+  },
+  {
+    id: 'console-tells-operator-to-resend-a-queued-notice',
+    why: 'THE ORIGINAL DEFECT, RESTORED. With the notice queued and untried, the release refusal tells the '
+      + 'operator to re-send it — beside a re-send control the server refuses for exactly that state.',
+    file: 'lib/cases/lifecycle.ts',
+    from: '    if (ownerNoticeStatus(file).kind === "awaiting_delivery_run") {',
+    to: '    if (false) {',
+  },
+  {
+    id: 'console-drops-release-eligibility-time',
+    why: 'THE ACCEPTED STATE LOSES ITS SECOND FACT. An operator told the provider accepted the notice, but '
+      + 'not when release becomes possible, has to reconstruct the clock — and reaches for the dispatch '
+      + 'timestamp, which is the wrong anchor.',
+    file: 'lib/cases/lifecycle.ts',
+    from: '      releaseEligibleAt: authority ? authority.release_eligible_at : file.window.release_eligible_at,',
+    to: '      releaseEligibleAt: null,',
+  },
+  {
+    id: 'console-offers-resend-the-server-refuses',
+    why: 'A FAILED NOTICE OFFERS RE-SEND REGARDLESS. "The server permits a re-send" printed beside a '
+      + 'control the server refuses trains operators to click and read errors on a death-process screen.',
+    file: 'lib/cases/lifecycle.ts',
+    from: '        status.resend.available\n          ? "The server permits a re-send.',
+    to: '        true\n          ? "The server permits a re-send.',
+  },
 ]);
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;

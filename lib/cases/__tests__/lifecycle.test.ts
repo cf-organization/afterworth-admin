@@ -375,12 +375,34 @@ describe("release, in the routine's own precondition order", () => {
    * conceded the notice qualified. It never did.
    */
   it("refuses a legacy dispatched notice with no acceptance fact, and names the remedy", () => {
-    const a = availability("authorize_release", makeFile({ ...base, noticeAccepted: false }));
+    // The verdict the server gives this state: a legacy notice with no acceptance record IS re-sendable.
+    // (The file-wide default verdict, `no_current_notice`, is impossible beside an existing notice.)
+    const a = availability("authorize_release", makeFile({
+      ...base,
+      noticeAccepted: false,
+      reissue: { eligible: true, refusal_code: null, prior_status: "dispatched", prior_accepted: false }
+    }));
     expect(a.available).toBe(false);
     expect(a.reason).toContain("has not accepted");
     expect(a.reason).toContain("Re-send");
     // ★ AND IT MUST NOT CLAIM DELIVERY. What is missing is the provider's acceptance, not proof
     // that a mailbox never received anything — this product cannot observe the latter at all.
+    expect(a.reason).not.toMatch(/deliver/i);
+  });
+
+  /**
+   * ★ THE REMEDY IS NAMED ONLY WHEN THE SERVER WOULD PERFORM IT. The same notice with the server
+   * refusing a re-send (no owner address resolves) must not tell the operator to re-send.
+   */
+  it("does not name re-sending as the remedy when the server refuses a re-send", () => {
+    const a = availability("authorize_release", makeFile({
+      ...base,
+      noticeAccepted: false,
+      reissue: { eligible: false, refusal_code: "owner_channel_unreachable", owner_channel_resolvable: false, prior_status: "dispatched" }
+    }));
+    expect(a.available).toBe(false);
+    expect(a.reason).toContain("has not accepted");
+    expect(a.reason).not.toMatch(/re-send/i);
     expect(a.reason).not.toMatch(/deliver/i);
   });
 

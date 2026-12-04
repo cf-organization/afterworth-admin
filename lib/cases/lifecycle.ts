@@ -183,7 +183,8 @@ export function availability(action: ActionId, file: CaseFile): ActionAvailabili
       }
       if (!authority.ready) {
         return UNAVAILABLE(
-          (authority.refusal_code && RELEASE_REFUSAL_COPY[authority.refusal_code]) ??
+          // The reason only — availability is still the server's `ready`, unchanged.
+          releaseRefusalSentence(file) ??
             "The server will not permit a release for this case, and gave no reason this console recognises."
         );
       }
@@ -325,6 +326,126 @@ export function dispatchSummary(file: CaseFile): DispatchSummary {
   }
 }
 
+/**
+ * ★ THE CURRENT NOTICE, IN THE THREE SITUATIONS AN OPERATOR MUST NOT MISREAD (owner decision, 2026-12-04).
+ *
+ * Presentation only. Every input is a server fact already on the case file — the notice's own status,
+ * attempt count and acceptance stamp, the release-authority verdict, and the re-send verdict. Nothing here
+ * decides a lifecycle rule, a permission or a delivery behaviour; it chooses which true sentence to show.
+ *
+ *   · `awaiting_delivery_run` — queued and never attempted. The scheduled delivery run has simply not
+ *     reached it. The screen used to answer this with a release refusal telling the operator to RE-SEND,
+ *     beside a re-send control the server refuses for this very state. Nothing is wrong and nothing is
+ *     needed, and the screen now says exactly that.
+ *   · `provider_accepted` — the RECORDED acceptance, and the release-eligibility time the server anchored
+ *     on it. Never "delivered": provider acceptance is the whole of what is known.
+ *   · `failed_permanent` — the failure, and a re-send offered ONLY when the server's verdict permits it.
+ *
+ * Anything else is `not_summarised`, so the existing per-notice label and dispatch summary stand alone.
+ */
+export type OwnerNoticeStatus =
+  | { kind: "awaiting_delivery_run" }
+  | {
+      kind: "provider_accepted";
+      acceptedAt: string;
+      /** The server's anchor on the acceptance fact. NULL is a real answer and is rendered as one. */
+      releaseEligibleAt: string | null;
+      windowConfigured: boolean;
+    }
+  | { kind: "failed_permanent"; failureClass: string | null; stale: boolean; resend: ActionAvailability }
+  | { kind: "not_summarised" };
+
+export function ownerNoticeStatus(file: CaseFile): OwnerNoticeStatus {
+  const n = currentNotice(file);
+  if (!n) return { kind: "not_summarised" };
+  // ★ ZERO ATTEMPTS, NOT MERELY `queued`. A queued notice that HAS been attempted is waiting on a retry,
+  // and "the delivery run has not reached it" would be false about it.
+  if (n.status === "queued" && n.attempts === 0) return { kind: "awaiting_delivery_run" };
+  if (n.status === "dispatched" && n.notice_accepted_at) {
+    // The release authority is the verdict `authorize_release` consults; the window block is the
+    // fallback only for a server that does not project it.
+    const authority = file.release_authority;
+    return {
+      kind: "provider_accepted",
+      acceptedAt: n.notice_accepted_at,
+      releaseEligibleAt: authority ? authority.release_eligible_at : file.window.release_eligible_at,
+      windowConfigured: authority ? authority.window_configured : file.window.configured,
+    };
+  }
+  if (n.status === "failedPermanent") {
+    return {
+      kind: "failed_permanent",
+      failureClass: n.failure_class,
+      stale: n.failure_class === "stale_beyond_age_gate",
+      // ★ THE SERVER'S VERDICT, VERBATIM — the same function the re-send control renders.
+      resend: reissueAvailability(file),
+    };
+  }
+  return { kind: "not_summarised" };
+}
+
+export const OWNER_NOTICE_QUEUED_COPY = "Queued for the next delivery run. No action is needed.";
+
+/** The sentences for a status, given the screen's own date formatter. Empty for `not_summarised`. */
+export function ownerNoticeStatusSentences(
+  status: OwnerNoticeStatus,
+  fmt: (iso: string | null) => string
+): string[] {
+  switch (status.kind) {
+    case "awaiting_delivery_run":
+      return [OWNER_NOTICE_QUEUED_COPY];
+    case "provider_accepted":
+      return [
+        `The email provider accepted this notice at ${fmt(status.acceptedAt)}.`,
+        status.releaseEligibleAt
+          ? `Release becomes possible at ${fmt(status.releaseEligibleAt)}.`
+          : status.windowConfigured
+            ? "The server has not reported when release becomes possible."
+            : "No challenge window is configured, so release cannot become possible.",
+      ];
+    case "failed_permanent":
+      return [
+        status.stale
+          ? "This notice settled as stale and was never sent. It will not be retried."
+          : `Sending failed permanently${status.failureClass ? ` (${status.failureClass})` : ""}. It will not be retried.`,
+        status.resend.available
+          ? "The server permits a re-send. Use “Re-send owner safety notice” below."
+          : `It cannot be re-sent. ${status.resend.reason}`,
+      ];
+    case "not_summarised":
+      return [];
+  }
+}
+
+/**
+ * The release refusal sentence, with the two owner-notice cases where the generic copy misleads.
+ *
+ * `notice_never_accepted` tells the operator to re-send. That is right for a legacy or failed notice the
+ * server will re-send, and wrong for a notice still waiting for its first delivery run (the server refuses
+ * a re-send of a queued notice) and for one the server will not re-send at all.
+ */
+export function releaseRefusalSentence(file: CaseFile): string | null {
+  const code = file.release_authority?.refusal_code;
+  if (!code) return null;
+  if (code === "notice_never_accepted") {
+    if (ownerNoticeStatus(file).kind === "awaiting_delivery_run") {
+      return (
+        "The email provider has not accepted the owner safety notice yet. It is queued for the next " +
+        "delivery run, and no action is needed. The challenge window runs from the point the provider " +
+        "accepts it."
+      );
+    }
+    if (!reissueAvailability(file).available) {
+      return (
+        "The email provider has not accepted the owner safety notice for this case, so there is no " +
+        "record that the warning was ever sent. The challenge window runs from the point the provider " +
+        "accepts a notice."
+      );
+    }
+  }
+  return RELEASE_REFUSAL_COPY[code];
+}
+
 export const DISPATCH_SUMMARY_COPY: Record<DispatchSummary, string> = {
   not_dispatched: "Notice not dispatched",
   notice_queued: "Notice queued — not yet sent",
@@ -414,7 +535,8 @@ export const REISSUE_REFUSAL_COPY: Record<ReissueRefusalCode, string> = {
     "notice describes is over.",
   no_current_notice:
     "No owner notice exists for this case. It needs a first dispatch, not a re-send.",
-  notice_still_queued: "The current notice is still queued. The drain has not tried to send it yet.",
+  // Not "the drain has not tried": a queued notice may be waiting on a retry, and "drain" is not operator copy.
+  notice_still_queued: "The current notice is still queued for delivery, so there is nothing to re-send yet.",
   notice_still_processing:
     "The current notice is being sent right now. It can be re-sent only once that attempt settles.",
   notice_already_accepted:

@@ -41,8 +41,10 @@ import {
   LIFECYCLE_COPY,
   meetsRequirement,
   noticeStateLabel,
+  ownerNoticeStatus,
+  ownerNoticeStatusSentences,
   reissueAvailability,
-  RELEASE_REFUSAL_COPY
+  releaseRefusalSentence
 } from "@/lib/cases/lifecycle";
 import { VERIFICATION_LEVELS, type CaseFile, type VerificationLevel } from "@/lib/cases/types";
 import { humanizeError } from "@/lib/errors";
@@ -369,10 +371,22 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
         <p className="mt-1 text-sm">
           <strong>{DISPATCH_SUMMARY_COPY[summary]}</strong>
         </p>
+        {/*
+          ★ THE CURRENT NOTICE IN PLAIN TERMS — queued and untried, provider accepted, or permanently
+          failed. Every sentence comes from a server fact on this case file; see `ownerNoticeStatus`.
+        */}
+        {ownerNoticeStatusSentences(ownerNoticeStatus(file), fmt).length > 0 && (
+          <div className="mt-2 space-y-1 rounded border p-2 text-sm" data-testid="owner-notice-status">
+            {ownerNoticeStatusSentences(ownerNoticeStatus(file), fmt).map((s) => (
+              <p key={s}>{s}</p>
+            ))}
+          </div>
+        )}
         <p className="mt-1 text-sm text-muted-foreground">
-          Dispatch commits an email and an in-app notice to the owner and starts the challenge
-          clock. This product cannot observe whether anyone read either one, so nothing here means
-          the owner has actually been reached.
+          Dispatch queues an email and an in-app notice to the owner. The challenge window runs from
+          the point the email provider accepts the email, not from dispatch. This product cannot
+          observe whether anyone read either one, so nothing here means the owner has actually been
+          reached.
         </p>
 
         {file.owner_notice.length > 0 && (
@@ -419,8 +433,8 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
             label="Dispatch the owner notice"
             availability={availability("dispatch_owner_notice", file)}
             irreversibleConsequence={
-              "This commits an email and an in-app notice to the owner and starts the challenge " +
-              "clock from this moment. It cannot be recalled."
+              "This queues an email and an in-app notice to the owner. It cannot be recalled. The " +
+              "challenge window will run from the point the email provider accepts the email."
             }
             busy={busy === "dispatch"}
             onConfirm={() =>
@@ -556,9 +570,7 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
         {file.release_authority && !file.release_authority.ready &&
           file.lifecycle.state === "challenge_window" && (
             <p className="mt-3 text-sm">
-              {(file.release_authority.refusal_code &&
-                RELEASE_REFUSAL_COPY[file.release_authority.refusal_code]) ??
-                "The server will not permit a release for this case."}
+              {releaseRefusalSentence(file) ?? "The server will not permit a release for this case."}
             </p>
           )}
         {!file.window.configured && (
