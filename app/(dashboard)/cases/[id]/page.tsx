@@ -50,6 +50,8 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LifecycleAction } from "@/components/cases/LifecycleAction";
+import { EvidenceFileReview } from "@/components/cases/EvidenceFileReview";
+import { getEvidenceFiles, type EvidenceFilesState } from "@/lib/cases/evidenceFiles";
 
 function fmt(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -68,6 +70,20 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
   const [decisionNote, setDecisionNote] = useState("");
   const [releaseReason, setReleaseReason] = useState("");
   const [reissueReason, setReissueReason] = useState("");
+  const [files, setFiles] = useState<EvidenceFilesState>({ kind: "loading" });
+
+  /**
+   * The file bound to each evidence receipt (afterworth-api 0079). Read separately from the case, and
+   * failing CLOSED: if it cannot be read, no item can be accepted here (rejecting still can).
+   */
+  const loadFiles = useCallback(async () => {
+    try {
+      const rows = await getEvidenceFiles(caseId);
+      setFiles({ kind: "ready", byId: new Map(rows.map((r) => [r.evidence_id, r])) });
+    } catch {
+      setFiles({ kind: "unavailable" });
+    }
+  }, [caseId]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -76,7 +92,8 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
     } catch (e) {
       setError(humanizeError(e));
     }
-  }, [caseId]);
+    await loadFiles();
+  }, [caseId, loadFiles]);
 
   useEffect(() => {
     void load();
@@ -261,51 +278,26 @@ export default function CaseDetailPage({ params }: { params: { id: string } }) {
         <h2 className="font-medium">Evidence</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Reviewing an item records what a reviewer concluded about it. It moves no verification
-          level and verifies nothing.
+          level and verifies nothing. Each item is the file exactly as it was submitted; an item can
+          be accepted only after you have opened that file and it matched what was submitted.
         </p>
         {file.evidence.length === 0 ? (
           <p className="mt-3 text-sm">No evidence has been attached to this case.</p>
         ) : (
           <ul className="mt-3 space-y-3">
             {file.evidence.map((e) => (
-              <li key={e.evidence_id} className="rounded border p-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-medium">{e.title ?? "Untitled document"}</span>
-                  <Badge>{e.review_status}</Badge>
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {e.doc_type ?? "unknown type"} · submitted {fmt(e.submitted_at)}
-                </p>
-                {e.review_note && <p className="mt-2 text-sm">Note: {e.review_note}</p>}
-                {e.review_status === "received" && (
-                  <div className="mt-3 flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy === e.evidence_id}
-                      onClick={() =>
-                        run(e.evidence_id,
-                            () => reviewEvidence(e.evidence_id, "reviewed_accepted", null),
-                            "Evidence recorded as accepted.")
-                      }
-                    >
-                      Record as accepted
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy === e.evidence_id}
-                      onClick={() =>
-                        run(e.evidence_id,
-                            () => reviewEvidence(e.evidence_id, "reviewed_rejected", null),
-                            "Evidence recorded as rejected.")
-                      }
-                    >
-                      Record as rejected
-                    </Button>
-                  </div>
-                )}
-              </li>
+              <EvidenceFileReview
+                key={e.evidence_id}
+                evidence={e}
+                files={files}
+                busy={busy === e.evidence_id}
+                onOpened={() => void loadFiles()}
+                onReview={(outcome) =>
+                  run(e.evidence_id,
+                      () => reviewEvidence(e.evidence_id, outcome, null),
+                      outcome === "reviewed_accepted" ? "Evidence recorded as accepted." : "Evidence recorded as rejected.")
+                }
+              />
             ))}
           </ul>
         )}
