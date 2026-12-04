@@ -10,6 +10,9 @@ const FRIENDLY: Record<string, string> = {
   mfa_required: "Two-factor authentication is required for this action.",
   owner_or_admin_required: "You must be the estate owner or an administrator.",
   stale_token_reauth_required: "Your session needs to refresh. Try again.",
+  // admin_review_death_evidence (afterworth-api 0079)
+  evidence_file_not_verified: "Open the submitted file, and make sure it matched, before accepting this item.",
+  evidence_file_unbound: "Which file was sent with this item is not known, so it cannot be accepted. It can still be rejected.",
   // create_invitation
   invitee_contact_required: "Provide an invitee email or phone number.",
   kind_not_yet_supported: "That invitation kind is not supported yet (beneficiary / professional only).",
