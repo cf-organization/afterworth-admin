@@ -59,7 +59,7 @@ describe("★ accept is offered only for a file THIS reviewer opened and the ser
 
   it.each([
     ["never opened", { last_check: null, opened_verified_by_me: false }, "Open the submitted file before accepting it."],
-    ["opened by another reviewer only", { opened_verified_by_me: false }, "Another reviewer opened this file. Open it yourself before accepting it."],
+    ["verified, but not by this reviewer since the last failed check (another reviewer's open, or my own from before it)", { opened_verified_by_me: false }, "Open the file yourself before accepting it. Only your own successful check, made after any failed one, counts."],
     ["the latest check did not match", { last_check: { outcome: "mismatch", at: "2026-12-02T02:00:00Z" } }, "The stored file does not match the file that was submitted. It cannot be accepted."],
     ["the stored file is missing", { last_check: { outcome: "missing", at: "2026-12-02T02:00:00Z" } }, "The submitted file could not be retrieved. It cannot be accepted."],
     ["a legacy receipt with no bound file", { bound: false, file_version: null, size_bytes: null, mime_type: null, sha256: null, last_check: null, opened_verified_by_me: false }, "This item was sent before files were kept with each submission. Which file was sent is not known, so it cannot be opened or accepted."],

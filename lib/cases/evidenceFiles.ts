@@ -32,7 +32,11 @@ export interface EvidenceFileFacts {
   sha256: string | null;
   /** The most recent completed check of the stored copy, by any reviewer. */
   last_check: { outcome: FileCheckOutcome; at: string } | null;
-  /** Whether THIS signed-in reviewer has opened the file and it verified. */
+  /**
+   * Whether THIS signed-in reviewer has a verified open completed AFTER the latest failed check by anyone
+   * (afterworth-api 0079 `death_evidence_verified_by`). Another reviewer's open never counts; nor does an
+   * open of mine from before a mismatch or missing result, even if a later check verified again.
+   */
   opened_verified_by_me: boolean;
 }
 
@@ -81,7 +85,7 @@ export function acceptGate(state: EvidenceFilesState, evidenceId: string): Accep
   if (f.last_check?.outcome === "missing") return { allowed: false, reason: FILE_REFUSAL_COPY.evidence_file_missing };
   if (!f.opened_verified_by_me) {
     return f.last_check?.outcome === "verified"
-      ? { allowed: false, reason: "Another reviewer opened this file. Open it yourself before accepting it." }
+      ? { allowed: false, reason: "Open the file yourself before accepting it. Only your own successful check, made after any failed one, counts." }
       : { allowed: false, reason: "Open the submitted file before accepting it." };
   }
   return { allowed: true };
